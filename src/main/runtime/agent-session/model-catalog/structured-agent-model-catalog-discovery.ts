@@ -62,7 +62,8 @@ export function claudeListingDeps({
         'claude',
         deps.resolveAgentCommandSettings?.()
       )
-      return profile ? { ...profile, env } : undefined
+      // Tested inventories are served directly. Never put them in another chat's CLI cache.
+      return profile && !profile.models.length ? { ...profile, env } : undefined
     }
   }
 }

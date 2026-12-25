@@ -1,10 +1,16 @@
 import { lazyZodSchema } from '../../../schema/lazy-zod-schema'
+import { parseClaudeModelChoice } from '../../../endpoint-profiles/claude-model-choice'
 import * as z from 'zod'
 
 /** Freeze choices on acceptance; permission stays a launch setting. Strip unknown keys from free-form send/saved options. */
 export const AgentSessionExecutionOptionsSchema = lazyZodSchema(() =>
   z.object({
-    model: z.string().min(1).max(256).optional(),
+    model: z
+      .string()
+      .min(1)
+      .max(305)
+      .refine((value) => value.length <= 256 || Boolean(parseClaudeModelChoice(value)))
+      .optional(),
     effort: z.string().min(1).max(64).optional(),
     personality: z.string().min(1).max(64).optional(),
     fastMode: z.enum(['true', 'false']).optional(),

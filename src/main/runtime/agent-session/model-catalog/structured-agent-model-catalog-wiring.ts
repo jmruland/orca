@@ -1,4 +1,5 @@
 import type { AgentModelCatalogRunningAccountDeps } from '../../../native-chat/agent-model-catalog/agent-model-catalog-running-account'
+import { readClaudeEndpointCatalog } from '../../../claude/model-catalog/claude-model-catalog-endpoint-profile'
 import type { StructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { agentSessionPinnedLaunchDirectory } from '../records/agent-session-record-launch-directory'
 import { agentModelCatalogStore } from '../../../native-chat/agent-model-catalog/agent-model-catalog-store'
@@ -90,6 +91,10 @@ export async function modelCatalogHostDeps(input: {
   return {
     modelCatalog: createAgentModelCatalogService({
       store: agentModelCatalogStore,
+      readProfileCatalog: ({ agent, sessionId }, snapshot) =>
+        agent === 'claude'
+          ? readClaudeEndpointCatalog(deps.resolveAgentCommandSettings?.(), sessionId, snapshot)
+          : undefined,
       getConversation: (id) => input.store.getConversation(id) ?? undefined,
       getRecord: (id) => input.store.getRecord(id) ?? undefined,
       drivesRecord: (record) => agentDrivesSession(input.agents, record),

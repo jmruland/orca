@@ -135,6 +135,7 @@ export function createClaudeSessionPublication(input: {
       accountHome: agentSessionAccountHome(CLAUDE_STRUCTURED_AGENT, input.launch.claudeConfigDir)
     },
     session: {
+      endpointProfile: input.launch.endpointProfile,
       connection: input.connection,
       providerSessionId: input.launch.providerSessionId,
       leafUuid: input.leafUuid,

@@ -1,12 +1,14 @@
 import type { AgentSessionFastModeState } from '../../../../shared/agent-session/agent-session-wire'
 import {
   currentModelIsDefaulted,
+  type ListedModel,
   listedModels,
   record,
   seedModels,
   text
 } from './claude-structured-model-catalog'
 import type { ClaudeSession } from '../claude-structured-session-state'
+import { endpointModelId, endpointModelRows } from '../../model-catalog/claude-endpoint-models'
 import {
   structuredAgentSessionOptionModels,
   type StructuredAgentSessionLiveOptions
@@ -215,10 +217,17 @@ export function claudeStructuredSessionOptionsFrom(
   session: ClaudeSession,
   catalog: unknown[] | null
 ): StructuredAgentSessionLiveOptions {
-  const discovered = listedModels(catalog ? { models: catalog } : null)
+  const profile = session.endpointProfile?.models.length ? session.endpointProfile : undefined
+  const discovered: ListedModel[] = profile
+    ? endpointModelRows(profile).map((row) => ({ ...row, resolvedModel: null }))
+    : listedModels(catalog ? { models: catalog } : null)
   const listed = discovered.length > 0 ? discovered : seedModels()
   const current = readClaudeCurrentModel(session)
-  const model = current.id === 'default' ? undefined : current.id
+  const model = profile
+    ? endpointModelId(profile, session.options.get('model') ?? current.id)
+    : current.id === 'default'
+      ? undefined
+      : current.id
   const models = structuredAgentSessionOptionModels('claude', listed, model, (row) => ({
     ...row,
     resolvedModel: null
@@ -235,7 +244,7 @@ export function claudeStructuredSessionOptionsFrom(
     session.reportedOptions.fastMode ??
     (session.fastModeState === undefined ? undefined : session.fastModeState !== 'off')
   const confirmed = [
-    ...(current.confirmed ? ['model'] : []),
+    ...(current.confirmed && (!profile || model === current.id) ? ['model'] : []),
     ...(effort && session.confirmedOptions.has('effort') ? ['effort'] : []),
     ...(fastMode !== undefined &&
     (session.confirmedOptions.has('fastMode') || !session.options.has('fastMode'))

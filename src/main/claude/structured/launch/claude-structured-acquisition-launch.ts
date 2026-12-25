@@ -109,6 +109,7 @@ export async function resolveClaudeAcquisitionLaunch(args: {
     const launch = await deps
       .resolveLaunch({
         identity: launchIdentity,
+        ...(input.options?.model ? { model: input.options.model } : {}),
         spawnToken: input.spawnToken,
         ...(input.permissionMode ? { permissionMode: input.permissionMode } : {})
       })

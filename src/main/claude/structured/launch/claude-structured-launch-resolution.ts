@@ -85,6 +85,7 @@ export const CLAUDE_STRUCTURED_BASE_OPTIONS: ClaudeStructuredSdkOptions = {
 }
 
 export type ClaudeStructuredLaunch = {
+  endpointProfile?: Awaited<ReturnType<typeof applyClaudeEndpointProfile>>
   /** Always Orca's resolved user CLI: the SDK's bundled binaries are excluded from the install. */
   pathToClaudeCodeExecutable: string
   prefixArgs?: readonly string[]
@@ -163,7 +164,7 @@ export async function resolveClaudeStructuredInvocation(
 export function claudeStructuredLaunchPart(
   deps: ClaudeStructuredLaunchPartDeps
 ): StructuredAgentLaunchPartResolver<ClaudeStructuredLaunch> {
-  return async (basis, identity) => {
+  return async (basis, identity, model) => {
     const { record } = basis
     const accountHome =
       keptClaudeAgentAccountHome(record) ?? requireLegacyAgentSessionAccountHome(record.accountHome)
@@ -245,11 +246,7 @@ export function claudeStructuredLaunchPart(
     // Resolve auth after awaited launch preparation; account routing is rechecked below.
     // Claude's agent runs under the terminal daemon wherever it can.
     const tools = await basis.toolServers(true)
-    const {
-      command,
-      prefixArgs,
-      env: baseEnv
-    } = await resolveClaudeStructuredInvocation(
+    const invocation = await resolveClaudeStructuredInvocation(
       envDeps,
       (base) =>
         withNativeChatVisualsEnv(
@@ -263,8 +260,9 @@ export function claudeStructuredLaunchPart(
       sources,
       { runtimeOnPath: false }
     )
+    const { command, prefixArgs, env: baseEnv } = invocation
     const accountRecipe = await prepareClaudeLaunchAccount(router, baseEnv, accountHome.path)
-    await applyClaudeEndpointProfile(baseEnv, basis, tools, identity)
+    const endpointProfile = await applyClaudeEndpointProfile(baseEnv, basis, tools, identity, model)
     const launchHome = accountRecipe.home
     // Read the config of the account directory the spawn pins, as session acquisition does.
     const launchEnv = { ...baseEnv, ...claudeConfigDirEnvPatch(launchHome, { env: baseEnv }) }
@@ -287,6 +285,7 @@ export function claudeStructuredLaunchPart(
     )
     return {
       launch: {
+        ...(endpointProfile ? { endpointProfile } : {}),
         pathToClaudeCodeExecutable: command,
         prefixArgs,
         account: accountRecipe.route === 'managed' ? 'managed' : 'system',

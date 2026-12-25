@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import {
+  forgetHostModelCatalogSnapshots,
+  preloadHostModelCatalogSnapshots
+} from '@/runtime/native-chat/model-catalogs/host-model-catalog-snapshots'
 import { runWithFinally } from '@/lib/run-with-finally'
 import { useTranslate } from '@/i18n/use-translate'
 import type {
@@ -86,6 +90,8 @@ export function useEndpointProfiles(owner: RuntimeClientTarget = LOCAL_OWNER) {
       async () => {
         try {
           await work()
+          forgetHostModelCatalogSnapshots(ownerTarget(), ['claude'])
+          void preloadHostModelCatalogSnapshots(ownerTarget(), ['claude'], { savedOnly: true })
           return true
         } catch (error) {
           if (error instanceof UsageCredentialsHostOutdatedError) {

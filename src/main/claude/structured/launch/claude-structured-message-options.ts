@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { claudeLaunchModel } from '../../model-catalog/claude-endpoint-models'
 import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
 import { claudeBuildPermissionMode } from '../permissions/claude-plan-approval-mode'
 import {
@@ -51,7 +52,7 @@ export async function applyClaudeMessageOptions(
   signal?: AbortSignal
 ): Promise<void> {
   throwIfSignalAborted(signal)
-  const model = options.model
+  const model = options.model && claudeLaunchModel(session.endpointProfile, options.model)
   // Claude owns the model after a refusal fallback until a pick, which is sent even if unchanged.
   const fallback = session.modelFallback
   if (
@@ -288,7 +289,10 @@ export async function dispatchClaudeMessage(
       await input.beforeDispatch?.()
       input.onExecutionSnapshot?.()
       ranOptions = claudeExecutionObservations(session)
-      if (messageOptions?.model && ranOptions.model !== messageOptions.model) {
+      if (
+        messageOptions?.model &&
+        ranOptions.model !== claudeLaunchModel(session.endpointProfile, messageOptions.model)
+      ) {
         delete ranOptions.model
       }
       return { steers }

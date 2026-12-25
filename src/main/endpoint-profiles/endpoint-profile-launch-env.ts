@@ -19,7 +19,7 @@ export type EndpointProfileLaunchEnv = {
   /** Why the agent starts on its own configuration; safe to show, never names the key. */
   notice?: string
   /** The profile the env belongs to, for a model picker; Claude Code only. Never holds the key. */
-  profile?: { id: string; models: string[]; defaultModel?: string }
+  profile?: { id: string; label?: string; models: string[]; defaultModel?: string }
 }
 
 const NONE: EndpointProfileLaunchEnv = { env: {} }
@@ -63,7 +63,12 @@ function claudeCodeEnv(profile: EndpointProfile): EndpointProfileLaunchEnv {
   }
   const model = profile.defaultModel?.trim()
   return {
-    profile: { id: profile.id, models: profile.models ?? [], defaultModel: model || undefined },
+    profile: {
+      id: profile.id,
+      label: profile.label,
+      models: profile.models ?? [],
+      defaultModel: model || undefined
+    },
     env: {
       ANTHROPIC_BASE_URL: profile.baseUrl,
       ANTHROPIC_AUTH_TOKEN: profile.apiKey,
@@ -132,17 +137,23 @@ export async function withEndpointProfileLaunchEnv(
 }
 
 /** The profile env for a chat launch, logging why it was skipped. The chat's first launch fixes its profile and whether it was unattended (`bot` or an automation scope); every later launch reads that binding, so a new selection never moves an existing chat. */
-export async function chatEndpointProfileEnv(
+export async function chatEndpointProfileLaunch(
   agent: string,
   settings: EndpointProfileLaunchSettings | undefined,
   options: {
     bot: boolean
+    selectedProfileId?: string | null
     sessionId?: string
     env?: Record<string, string | undefined>
     logger?: { warn: (message: string, fields: { scope: string; agent: string }) => void }
   }
-): Promise<Record<string, string>> {
-  const selected = isProfileAgent(agent) ? settings?.activeEndpointProfileIds?.[agent] : undefined
+): Promise<EndpointProfileLaunchEnv> {
+  const selected =
+    options.selectedProfileId !== undefined
+      ? options.selectedProfileId
+      : isProfileAgent(agent)
+        ? settings?.activeEndpointProfileIds?.[agent]
+        : undefined
   const unattendedNow = options.bot || isUnattendedLaunch()
   const binding = options.sessionId
     ? await bindEndpointProfileSession(options.sessionId, () => ({
@@ -150,16 +161,32 @@ export async function chatEndpointProfileEnv(
         unattended: unattendedNow
       }))
     : { profileId: selected ?? null, unattended: unattendedNow }
-  if (binding.profileId === null) {
-    return {}
+  if (options.selectedProfileId !== undefined && options.selectedProfileId !== binding.profileId) {
+    throw new Error('This chat is already bound to a different Claude account.')
   }
-  const { env, notice } = await endpointProfileLaunchEnv(agent, settings, {
+  if (binding.profileId === null) {
+    return NONE
+  }
+  const launch = await endpointProfileLaunchEnv(agent, settings, {
     unattended: binding.unattended || unattendedNow,
     profileId: binding.profileId,
     env: options.env
   })
-  if (notice) {
-    options.logger?.warn(notice, { scope: 'endpoint-profiles', agent })
+  if (launch.notice) {
+    options.logger?.warn(launch.notice, { scope: 'endpoint-profiles', agent })
   }
-  return env
+  if (
+    agent === 'claude' &&
+    !launch.profile &&
+    (launch.notice || options.selectedProfileId !== undefined || !binding.unattended)
+  ) {
+    throw new Error(launch.notice ?? 'The Claude endpoint is not permitted for this chat.')
+  }
+  return launch
+}
+
+export async function chatEndpointProfileEnv(
+  ...args: Parameters<typeof chatEndpointProfileLaunch>
+) {
+  return (await chatEndpointProfileLaunch(...args)).env
 }
