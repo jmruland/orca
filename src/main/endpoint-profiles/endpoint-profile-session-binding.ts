@@ -3,14 +3,13 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { isPlainObject } from '../agent-hooks/installation/configuration/hooks-json-read'
+import { isENOENT } from '../filesystem/local-file-io/filesystem-path-containment'
+import { withFileTransactionLock } from '../filesystem/file-transaction-lock'
 
 /** What a chat's first launch settled: the endpoint profile it runs on (null: its own configuration) and whether it was unattended. Later launches reuse it, so a later selection never moves an existing chat. The profile id is not a secret. */
 export type EndpointProfileSessionBinding = { profileId: string | null; unattended: boolean }
 
 type Bindings = Record<string, EndpointProfileSessionBinding>
-
-let loaded: Promise<Bindings> | undefined
-let writes: Promise<unknown> = Promise.resolve()
 
 function bindingsFile(): string {
   return join(getAppEnvironment().getPath('userData'), 'endpoint-profile-session-bindings.json')
@@ -20,16 +19,23 @@ async function load(): Promise<Bindings> {
   const bindings: Bindings = {}
   try {
     const parsed: unknown = JSON.parse(await readFile(bindingsFile(), 'utf8'))
-    for (const [key, value] of Object.entries(isPlainObject(parsed) ? parsed : {})) {
+    if (!isPlainObject(parsed)) {
+      throw new Error('Invalid endpoint bindings')
+    }
+    for (const [key, value] of Object.entries(parsed)) {
       if (isPlainObject(value) && typeof value.unattended === 'boolean') {
         const { profileId } = value
         if (profileId === null || typeof profileId === 'string') {
           bindings[key] = { profileId, unattended: value.unattended }
+          continue
         }
       }
+      throw new Error('Invalid endpoint binding')
     }
-  } catch {
-    // No file yet, or unreadable: chats bind again at their next launch.
+  } catch (error) {
+    if (!isENOENT(error)) {
+      throw new Error('Could not read chat endpoint bindings.')
+    }
   }
   return bindings
 }
@@ -42,25 +48,24 @@ async function persist(bindings: Bindings): Promise<void> {
   await rename(temporary, file)
 }
 
-/** The chat's binding, made from `first()` when this is its first launch. Never throws: a store that cannot be written still binds for this run. */
+/** Looking at a picker must not bind a chat before its first launch. */
+export async function readEndpointProfileSessionBinding(sessionId: string) {
+  const bindings = await load()
+  return Object.hasOwn(bindings, sessionId) ? bindings[sessionId] : undefined
+}
+
+/** Do not start a child until its access is durably bound, including across simultaneous launches. */
 export async function bindEndpointProfileSession(
   sessionId: string,
   first: () => EndpointProfileSessionBinding
 ): Promise<EndpointProfileSessionBinding> {
-  loaded ??= load()
-  const bindings = await loaded
-  const existing = bindings[sessionId]
-  if (existing) {
-    return existing
-  }
-  const made = first()
-  bindings[sessionId] = made
-  writes = writes.then(() => persist(bindings)).catch(() => undefined)
-  await writes
-  return made
-}
-
-/** Test seam: forget the loaded bindings so the next call reads the file again. */
-export function resetEndpointProfileSessionBindingsForTests(): void {
-  loaded = undefined
+  return withFileTransactionLock(bindingsFile(), async () => {
+    const bindings = await load()
+    if (Object.hasOwn(bindings, sessionId)) {
+      return bindings[sessionId]!
+    }
+    const made = first()
+    await persist({ ...bindings, [sessionId]: made })
+    return made
+  })
 }

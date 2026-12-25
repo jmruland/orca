@@ -23,6 +23,21 @@ vi.mock('node:os', async (importOriginal) => {
 
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import { setMainHttpClient } from '../network/http-client'
+import { structuredAgentSessionFirstFrameOptionState } from '../../shared/agent-session/options/view/structured-agent-session-first-frame'
+import { structuredAgentSessionSeedCatalog } from '../../shared/agent-session/options/model-catalog/structured-agent-session-seed-catalog'
+import {
+  structuredAgentSessionOptionView,
+  structuredAgentSessionMessageSelection
+} from '../../shared/agent-session/options/view/structured-agent-session-option-view'
+import { structuredAgentSessionOptionSnapshot } from '../../shared/agent-session/options/view/structured-agent-session-option-snapshot'
+import { readClaudeEndpointCatalog } from '../claude/model-catalog/claude-model-catalog-endpoint-profile'
+import {
+  harness,
+  ids
+} from '../native-chat/agent-model-catalog/agent-model-catalog-account-list-test-support'
+import { applyClaudeEndpointProfile } from '../claude/structured/launch/claude-endpoint-profile-launch'
+import { claudeStructuredSpawnOptions } from '../claude/structured/launch/claude-structured-spawn-options'
+import { CLAUDE_STRUCTURED_BASE_OPTIONS } from '../claude/structured/launch/claude-structured-launch-resolution'
 import { agentModelCatalogInputStamp } from '../native-chat/agent-model-catalog/agent-model-catalog-input-stamp'
 import { applyEndpointProfileEnvironment } from '../ipc/pty/host-env/endpoint-profile-env'
 import {
@@ -34,7 +49,6 @@ import {
   type EndpointProfileSelectionStore
 } from './endpoint-profile-commands'
 import { chatEndpointProfileEnv, endpointProfileLaunchEnv } from './endpoint-profile-launch-env'
-import { resetEndpointProfileSessionBindingsForTests } from './endpoint-profile-session-binding'
 import { runUnattendedLaunch } from './unattended-launch-scope'
 
 const KEY = 'sk-sp-0123456789abcdef0123456789abcdef'
@@ -89,7 +103,6 @@ describe('endpoint profile launch env', () => {
       getAppMetrics: () => []
     })
     sealable = true
-    resetEndpointProfileSessionBindingsForTests()
     settings = {}
     selection = {
       getSettings: () => settings,
@@ -270,6 +283,161 @@ describe('endpoint profile launch env', () => {
         ...overrides
       })
 
+    it('serves tested Claude IDs without a CLI probe and keeps the bound chat on its profile', async () => {
+      const id = await addClaude()
+      const { service, runs } = harness('claude', {
+        readProfileCatalog: ({ sessionId }) => readClaudeEndpointCatalog(settings, sessionId)
+      })
+      const request = { agent: 'claude', savedOnly: true }
+      await selectEndpointProfile({ agent: 'claude', id }, selection)
+      const first = await service.read(request)
+      const gateway = [`orca:claude:${id}:qwen3-coder-plus`, `orca:claude:${id}:qwen3-max`]
+      expect(ids(first)?.slice(-2)).toEqual(gateway)
+      const state = structuredAgentSessionFirstFrameOptionState(
+        'claude',
+        structuredAgentSessionSeedCatalog('claude'),
+        first,
+        { newLaunch: true, coherentCatalog: true }
+      )
+      const view = structuredAgentSessionOptionView(state, { model: 'sonnet' }, {})
+      const picker = structuredAgentSessionOptionSnapshot(view).find(
+        (row) => row.id === 'model'
+      )?.kind
+      expect(picker?.type === 'select' && picker.choices.map((row) => row.value)).toEqual(
+        ids(first)
+      )
+      expect(structuredAgentSessionMessageSelection(view).model).toBe(gateway[0])
+      await updateEndpointProfile({ id, defaultModel: 'qwen3-max' }, selection)
+      const endpointProfile = await applyClaudeEndpointProfile(
+        {},
+        { commandSettings: () => settings },
+        { botId: null },
+        { sessionId: 'a' }
+      )
+      const spawn = (model?: string) =>
+        claudeStructuredSpawnOptions({
+          launch: {
+            options: CLAUDE_STRUCTURED_BASE_OPTIONS,
+            resumesTranscript: false,
+            endpointProfile
+          },
+          saved: model ? { model } : undefined,
+          effortFlag: 'unknown',
+          flagSettingsControl: 'unknown'
+        }).sdkOptions.model
+      expect(spawn()).toBe('qwen3-max')
+      expect(spawn('fable')).toBe('qwen3-max')
+      expect(spawn('qwen3-coder-plus')).toBe('qwen3-coder-plus')
+      await selectEndpointProfile({ agent: 'claude', id: null }, selection)
+      expect(ids(await service.read(request))).toContain('orca:claude:native:sonnet')
+      const bound = { agent: 'claude', sessionId: 'a' }
+      await service.demand(bound)
+      expect(await service.read({ ...bound, waitForListing: true })).toMatchObject({
+        models: [
+          { id: 'qwen3-coder-plus', isDefault: false },
+          { id: 'qwen3-max', isDefault: true }
+        ]
+      })
+      expect(runs).toEqual([])
+    })
+
+    it('routes identical model IDs independently and never changes access on rename or resume', async () => {
+      const a = await addClaude({ label: 'East' })
+      const west = 'http://127.0.0.1:4001/anthropic'
+      const b = await addClaude({ label: 'West', baseUrl: west, apiKey: 'dummy-west' })
+      await selectEndpointProfile({ agent: 'claude', id: a }, selection)
+      const catalog = await readClaudeEndpointCatalog(settings)
+      if (!catalog || catalog.origin === 'unknown') {
+        throw new Error('missing catalog')
+      }
+      expect(JSON.stringify(catalog)).not.toContain(KEY)
+      expect(JSON.stringify(catalog)).not.toContain('dummy-west')
+      expect(catalog.models.filter((row) => row.isDefault).map((row) => row.label)).toEqual([
+        'East · qwen3-coder-plus'
+      ])
+      const state = structuredAgentSessionFirstFrameOptionState(
+        'claude',
+        structuredAgentSessionSeedCatalog('claude'),
+        catalog,
+        { newLaunch: true, coherentCatalog: true }
+      )
+      const pick = (label: string) => {
+        const row = catalog.models.find((entry) => entry.label === label)!
+        const view = structuredAgentSessionOptionView(state, undefined, { model: row.id })
+        const picker = structuredAgentSessionOptionSnapshot(view).find(
+          (option) => option.id === 'model'
+        )?.kind
+        expect(
+          picker?.type === 'select' &&
+            picker.choices.find((option) => option.value === picker.currentValue)?.label
+        ).toBe(label)
+        return structuredAgentSessionMessageSelection(view).model!
+      }
+      const start = async (sessionId: string, model?: string) => {
+        const env: Record<string, string> = {}
+        const endpointProfile = await applyClaudeEndpointProfile(
+          env,
+          { commandSettings: () => settings },
+          { botId: null },
+          { sessionId },
+          model
+        )
+        const spawn = claudeStructuredSpawnOptions({
+          launch: {
+            options: CLAUDE_STRUCTURED_BASE_OPTIONS,
+            resumesTranscript: false,
+            endpointProfile
+          },
+          saved: model ? { model } : undefined,
+          effortFlag: 'unknown',
+          flagSettingsControl: 'unknown'
+        })
+        return { url: env.ANTHROPIC_BASE_URL, model: spawn.sdkOptions.model }
+      }
+      const eastPick = pick('East · qwen3-max')
+      const westPick = pick('West · qwen3-max')
+      const normalPick = pick('Claude · Sonnet')
+      expect(
+        await Promise.all([
+          start('east', eastPick),
+          start('west', westPick),
+          start('normal', normalPick)
+        ])
+      ).toEqual([
+        { url: ANTHROPIC_URL, model: 'qwen3-max' },
+        { url: west, model: 'qwen3-max' },
+        { url: undefined, model: 'sonnet' }
+      ])
+      expect(settings.activeEndpointProfileIds?.claude).toBe(a)
+      await updateEndpointProfile({ id: b, label: 'Renamed' }, selection)
+      expect(await readClaudeEndpointCatalog(settings, 'west')).toMatchObject({
+        models: [{ label: 'Renamed · qwen3-coder-plus' }, { label: 'Renamed · qwen3-max' }]
+      })
+      expect(await start('west', westPick)).toEqual({ url: west, model: 'qwen3-max' })
+      expect((await start('normal', 'opus')).url).toBeUndefined()
+      await expect(start('west', eastPick)).rejects.toThrow(/different Claude/)
+      await removeEndpointProfile({ id: b }, selection)
+      await expect(start('west', 'qwen3-max')).rejects.toThrow(/no longer available/)
+      await expect(start('stale', westPick)).rejects.toThrow(/no longer available/)
+      expect(
+        readFileSync(join(userData, 'endpoint-profile-session-bindings.json'), 'utf8')
+      ).not.toContain('dummy-west')
+    })
+
+    it('refuses to rebind after a damaged binding file or a malformed choice', async () => {
+      const start = (model?: string) =>
+        applyClaudeEndpointProfile(
+          {},
+          { commandSettings: () => settings },
+          { botId: null },
+          { sessionId: 'damaged' },
+          model
+        )
+      await expect(start('orca:claude:missing:sonnet')).rejects.toThrow(/Invalid Claude/)
+      writeFileSync(join(userData, 'endpoint-profile-session-bindings.json'), '{')
+      await expect(start()).rejects.toThrow(/Could not read/)
+    })
+
     it('sets the endpoint, token and models, and neutralises inherited credentials', async () => {
       const id = await addClaude()
       await updateEndpointProfile(
@@ -312,7 +480,7 @@ describe('endpoint profile launch env', () => {
       await selectEndpointProfile({ agent: 'claude', id }, selection)
       const { env, profile } = await endpointProfileLaunchEnv('claude', settings)
       expect(Object.keys(env).some((key) => key.includes('MODEL'))).toBe(false)
-      expect(profile).toEqual({ id, models: ['qwen3-coder-plus', 'qwen3-max'] })
+      expect(profile).toEqual({ id, label: 'Plan', models: ['qwen3-coder-plus', 'qwen3-max'] })
     })
 
     it('launches without the profile once it is cleared, removed, unsealable or not Anthropic', async () => {

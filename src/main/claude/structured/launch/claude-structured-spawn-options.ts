@@ -10,6 +10,7 @@ import {
   restoredClaudeStructuredSessionOptions
 } from './claude-structured-options'
 import type { ClaudeCliFlagFact } from '../../cli-capabilities/claude-cli-flag-support'
+import { claudeLaunchModel } from '../../model-catalog/claude-endpoint-models'
 
 /** Saved choices replace configured flags so the CLI receives each flag once. */
 function withoutConfiguredFlag(
@@ -34,7 +35,7 @@ export type ClaudeStructuredSpawnOptions = {
 
 /** Pass SDK-valid saved choices through; let the installed CLI reject unsupported values. */
 export function claudeStructuredSpawnOptions(input: {
-  launch: Pick<ClaudeStructuredLaunch, 'options' | 'resumesTranscript'>
+  launch: Pick<ClaudeStructuredLaunch, 'options' | 'resumesTranscript' | 'endpointProfile'>
   saved: Readonly<Record<string, string>> | undefined
   effortFlag: ClaudeCliFlagFact
   flagSettingsControl: ClaudeCliFlagFact
@@ -43,7 +44,8 @@ export function claudeStructuredSpawnOptions(input: {
   const options = new Map<string, string>()
   let sdkOptions: ClaudeStructuredSdkOptions = { ...input.launch.options }
   let fastModeAtStart = false
-  const model = saved.get('model')
+  const profile = input.launch.endpointProfile
+  const model = claudeLaunchModel(profile, saved.get('model'))
   if (model !== undefined) {
     options.set('model', model)
     sdkOptions = { ...withoutConfiguredFlag(sdkOptions, 'model'), model }

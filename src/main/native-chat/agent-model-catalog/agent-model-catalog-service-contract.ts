@@ -14,6 +14,10 @@ import type {
   AgentModelCatalogRecord
 } from './agent-model-catalog-workspace'
 export type AgentModelCatalogServiceDeps = AgentModelCatalogWorkspaceDeps & {
+  readProfileCatalog?: (
+    params: AgentModelCatalogReadParams,
+    snapshot: () => AgentSessionModelCatalogResult
+  ) => Promise<AgentSessionModelCatalogResult | undefined> | undefined
   liveAccountHome?: (sessionId: string) => AgentSessionAccountHome | undefined
   getConversation: (sessionId: string) => AgentSessionConversationView | undefined
   getRecord: (sessionId: string) => AgentSessionRecord | undefined

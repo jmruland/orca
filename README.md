@@ -274,6 +274,12 @@ Works with **any CLI agent** — if it runs in a terminal, it runs in Orca.
 
 ---
 
+### Named Claude gateways
+
+In **Settings → AI Provider Accounts → Endpoint profiles**, add an Anthropic-compatible endpoint, give it a label, enable Claude and test the connection to save its model list. Repeat for each gateway. Edit a label in place and press Enter to rename it without changing which chats use it.
+
+Before sending the first message in a new native Claude chat, open the model picker. Choose **Claude · model** for your usual Claude Code access or **gateway name · model** for a saved endpoint. The active profile is only the default. Once started, a chat keeps its access on resume; start a new chat to switch gateways. If a bound gateway is removed or disabled, the chat cannot silently switch to another account. Claude Code remains the execution engine.
+
 ## Install
 
 ### Desktop — macOS, Windows, Linux

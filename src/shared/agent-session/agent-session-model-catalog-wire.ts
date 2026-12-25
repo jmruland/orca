@@ -27,6 +27,8 @@ export type AgentSessionModelCatalogResult = {
       /** What produced the listing; any age is served, `fetchedAt` carries it. */
       origin: 'live-session' | 'probe'
       models: AgentSessionModelOption[]
+      /** Only these tested endpoint IDs can be sent; do not append a remembered CLI alias. */
+      endpointModelsOnly?: true
       fastModeSupport?: AgentSessionFastModeSupport
       fetchedAt: number
       /** The listed default is the model a new chat here launches with: the agent's listing names

@@ -1,3 +1,4 @@
+import { claudeLaunchModel } from '../../model-catalog/claude-endpoint-models'
 import { ClaudeControlRequestError } from '../../sdk-transport/claude-agent-sdk-control-requests'
 import { keptClaudeAgentRelay } from '../../relay/claude-kept-agent-connection'
 import {
@@ -132,7 +133,12 @@ export function setClaudeStructuredSessionOption(
   input: { key: string; value: string },
   timeoutMs: number | undefined
 ): Promise<Readonly<Record<string, string>>> {
-  return setClaudeStructuredOption(session, input, timeoutMs)
+  const model = input.key === 'model' && claudeLaunchModel(session.endpointProfile, input.value)
+  return setClaudeStructuredOption(
+    session,
+    model ? { key: 'model', value: model } : input,
+    timeoutMs
+  )
 }
 
 export async function setClaudeStructuredOption(

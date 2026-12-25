@@ -78,6 +78,8 @@ export function createAgentModelCatalogService(
     () => lifetime.signal.aborted
   )
 
+  const profileCatalog = (params: AgentModelCatalogReadParams) =>
+    deps.readProfileCatalog?.(params, () => snapshot(params))
   const captureRead = (params: AgentModelCatalogReadParams) =>
     captureAgentModelCatalogRead(deps, lifetime.signal, params)
   // The read asks for the shared refresh and waits on it only within its own budget.
@@ -98,11 +100,29 @@ export function createAgentModelCatalogService(
       return snapshot(params)
     },
     demand: async (params) => {
-      if (!params.savedOnly) {
-        await demand(params)
+      if (params.savedOnly) {
+        return
       }
+      // Callers fire demand without awaiting it. The accompanying read reports profile errors.
+      const profile = profileCatalog(params)
+      if (
+        profile &&
+        (await profile.catch(() => {
+          console.warn(
+            '[agent-model-catalog] Could not load endpoint profiles; skipping discovery.'
+          )
+          return true
+        }))
+      ) {
+        return
+      }
+      await demand(params)
     },
     async prepareSaved(params) {
+      const profile = await profileCatalog(params)
+      if (profile) {
+        return profile
+      }
       if (!memoryBinding(params)) {
         await demand({ ...params, savedOnly: true })
       }
@@ -116,6 +136,10 @@ export function createAgentModelCatalogService(
       live.providerStarted(record, source)
     },
     async read(params) {
+      const profile = await profileCatalog(params)
+      if (profile) {
+        return profile
+      }
       const waits = !params.savedOnly && params.waitForListing
       const deadline = params.deadline ?? Date.now() + AGENT_MODEL_CATALOG_PICKER_WAIT_MS
       if (waits) {

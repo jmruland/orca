@@ -49,6 +49,7 @@ export type StructuredAgentSessionOptionState = AgentSessionChildPermissionField
   sessionNeverStarted?: boolean
   /** Latest catalog observation, separate from static old-host seed knowledge. */
   catalogNamesConfiguredModel?: boolean
+  endpointModelsOnly?: true
   acceptedInputSources?: Partial<
     Record<keyof AgentSessionAcceptedInputSources, 'saved' | 'seeded' | 'policy' | 'picked'>
   >
@@ -146,6 +147,7 @@ export function applyStructuredAgentSessionModelCatalog(
       ...(namesDefault ? { defaultModelIsCliDefault: true } : {})
     },
     ...(installed ? { verifiedModelIds } : {}),
+    endpointModelsOnly: catalog.endpointModelsOnly,
     catalogSource: state.catalogSource === 'live' ? 'live' : 'host',
     acceptedInputSources: state.optionsAnswerPresent
       ? state.acceptedInputSources

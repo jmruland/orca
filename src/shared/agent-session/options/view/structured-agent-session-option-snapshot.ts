@@ -29,6 +29,7 @@ import { listedModelDescribing } from '../model-catalog/structured-agent-session
 import { structuredAgentSessionPermissionDescriptor } from '../permissions/structured-agent-session-permission-option'
 import { structuredAgentSessionInteractionDescriptor } from '../permissions/agent-session-interaction-mode'
 import type { StructuredAgentSessionOptionState } from '../structured-agent-session-options'
+import { claudeCatalogRecord } from './claude-catalog-record'
 import { modelPlaceholder } from './structured-agent-session-model-placeholder'
 
 /** A session that lists no models picks one itself; display-only, so Send never captures it. */
@@ -134,17 +135,18 @@ export function structuredAgentSessionDisplayCatalog(
 }
 
 function drawnModelControls(state: StructuredAgentSessionOptionState) {
-  const { record } = state
   const displayCatalog = structuredAgentSessionDisplayCatalog(state)
   if (
     !displayCatalog ||
-    (state.catalogSource === 'seed' && structuredAgentSessionModelId(record, 'own') === null)
+    (state.catalogSource === 'seed' && structuredAgentSessionModelId(state.record, 'own') === null)
   ) {
     return null
   }
   // Before discovery, name only accepted input; static rows cannot supply installed capabilities.
   const catalog =
     state.catalogSource === 'seed' ? { ...displayCatalog, models: [] } : displayCatalog
+  const record =
+    state.record.agent === 'claude' ? claudeCatalogRecord(state, catalog.models) : state.record
   const models = withTrackedNativeChatModel(catalog, catalog.models, {
     agent: record.agent,
     model: record.values.model
